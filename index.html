@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuasar SITL Analizi</title>
+
+<!-- ============================================================
+     AYARLAR: Sadece bu iki satırı kendi projenle değiştir.
+     Supabase > Project Settings > Data API  : Project URL
+     Supabase > Project Settings > API Keys  : Publishable key
+     DİKKAT: Buraya ASLA "secret" / "service_role" anahtarı yazma.
+     ============================================================ -->
+<script>
+  const SUPABASE_URL = "https://qocefgljdekmooyswmom.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_LTDzb89pUaOJrESl1xAlGQ_Z6Kvj1dH";
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
+
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2430; --muted: #5d6675;
+    --border: #e2e5ea; --accent: #2f6fdb; --accent2: #e07a1f;
+    --warn-bg: #fff4e5; --warn: #9a5b00; --ok: #1f7a3f; --bad: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1b2029; --text: #e6e9ef; --muted: #9aa3b2;
+      --border: #2c3340; --accent: #6b9cf0; --accent2: #f0a35e;
+      --warn-bg: #3a2c14; --warn: #f0c27a; --ok: #6cc58a; --bad: #f08a83;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--panel); border-bottom: 1px solid var(--border);
+           padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .who { color: var(--muted); font-size: 13px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+           padding: 16px; margin-bottom: 16px; }
+  .panel h2 { font-size: 17px; margin: 0 0 4px; }
+  .panel .sub { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .panel h3 { font-size: 14px; margin: 4px 0 6px; color: var(--muted); }
+  .toc { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+  .toc a { font-size: 13px; text-decoration: none; color: var(--accent); background: var(--panel);
+           border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; }
+  .sec-error:empty, .note:empty { display: none; }
+  html { scroll-behavior: smooth; }
+  .note { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-top: 12px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .card .label { color: var(--muted); font-size: 13px; }
+  .card .value { font-size: 26px; font-weight: 600; margin-top: 2px; }
+  .card .hint { color: var(--muted); font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid2 > * { min-width: 0; }
+  @media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child, th.txt, td.txt { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td.bad { color: var(--bad); font-weight: 600; }
+  td.ok { color: var(--ok); }
+  .chartbox { position: relative; height: 280px; }
+  button { font: inherit; border: 1px solid var(--border); background: var(--panel); color: var(--text);
+           border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #login { max-width: 380px; margin: 60px auto; }
+  #login label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  #login input { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px;
+                 border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+  #login button { margin-top: 14px; width: 100%; }
+  .error { color: var(--bad); font-size: 14px; margin-top: 10px; white-space: pre-line; }
+  .hidden { display: none; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 16px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Kuasar · TEKNOFEST Görev 1 SITL Analizi</h1>
+  <div id="userbar" class="hidden">
+    <span class="who" id="who"></span>
+    <button id="logout">Çıkış</button>
+  </div>
+</header>
+
+<!-- Giriş ekranı -->
+<section id="login" class="panel hidden">
+  <h2>Giriş yap</h2>
+  <p class="sub">Supabase Authentication'da oluşturulan hesapla gir.</p>
+  <form id="loginForm">
+    <label for="email">E-posta</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="password">Şifre</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="primary" type="submit">Giriş</button>
+  </form>
+  <div class="error" id="loginError"></div>
+</section>
+
+<!-- Pano -->
+<main id="app" class="hidden">
+  <div class="error" id="loadError"></div>
+
+  <div class="cards" id="cards"></div>
+
+  <nav class="toc" id="toc">
+    <a href="#g1">G1</a><a href="#g2">G2 + G7</a><a href="#g3">G3</a><a href="#g4">G4 + Ek1</a>
+    <a href="#g5">G5</a><a href="#g6">G6</a><a href="#g8">G8</a>
+    <a href="#e2">Ek2</a><a href="#e3">Ek3</a><a href="#e4">Ek4</a><a href="#e5">Ek5</a>
+  </nav>
+
+  <section class="panel" id="g1">
+    <h2>Görev 1 · Aşamalar</h2>
+    <p class="sub">Her aşamadaki koşu sayısı ve en hızlı iki tur süresi.</p>
+    <div class="error sec-error"></div>
+    <div class="tablewrap" id="t_asama"></div>
+  </section>
+
+  <section class="panel" id="g2">
+    <h2>Görev 2 + Görev 7 · En hızlı 5 ve güvenli en hızlı 5</h2>
+    <p class="sub">Solda filtresiz en hızlı 5 (Görev 2), sağda motor doygunluğu ≤ 0,10 ve direk açıklığı ≥ 8 m olanların en hızlı 5'i (Görev 7).</p>
+    <div class="error sec-error"></div>
+    <div class="grid2">
+      <div><h3>Filtresiz</h3><div class="tablewrap" id="t_hizli5"></div></div>
+      <div><h3>Güvenli</h3><div class="tablewrap" id="t_guvenli5"></div></div>
+    </div>
+    <div class="note" data-not="g2"></div>
+  </section>
+
+  <section class="panel" id="g3">
+    <h2>Görev 3 · Hız artırmanın kazancı (angle65)</h2>
+    <p class="sub">Her düz hız komutu için en iyi süre ve bir önceki hıza göre kazanılan saniye.</p>
+    <div class="error sec-error"></div>
+    <div class="grid2">
+      <div class="chartbox"><canvas id="c_hiz"></canvas></div>
+      <div class="tablewrap" id="t_hiz"></div>
+    </div>
+    <div class="note" data-not="g3"></div>
+  </section>
+
+  <section class="panel" id="g4">
+    <h2>Görev 4 + Ek 1 · Yarıçap ve dönüş hızı (angle65)</h2>
+    <p class="sub">15 m ve 20 m yarıçapta ortalama dönüş hızı, en iyi süre ve direk açıklığı.</p>
+    <div class="error sec-error"></div>
+    <div class="grid2">
+      <div class="chartbox"><canvas id="c_donus"></canvas></div>
+      <div class="tablewrap" id="t_yaricap"></div>
+    </div>
+    <div class="note" data-not="g4"></div>
+  </section>
+
+  <section class="panel" id="g5">
+    <h2>Görev 5 · Yatış sınırının etkisi (core)</h2>
+    <p class="sub">İzin verilen yatış açısına göre en iyi süre; güvenli = motor doygunluğu ≤ 0,10 ve direk açıklığı ≥ 8 m.</p>
+    <div class="error sec-error"></div>
+    <div class="grid2">
+      <div class="chartbox"><canvas id="c_aci"></canvas></div>
+      <div class="tablewrap" id="t_aci"></div>
+    </div>
+    <div class="note" data-not="g5"></div>
+  </section>
+
+  <section class="panel" id="g6">
+    <h2>Görev 6 · Gerçekte ulaşılan yatış açısı</h2>
+    <p class="sub">Uçuşta ulaşılan en büyük yatış açısına (max_bank_deg) göre gruplar.</p>
+    <div class="error sec-error"></div>
+    <div class="grid2">
+      <div class="chartbox"><canvas id="c_yatis"></canvas></div>
+      <div class="tablewrap" id="t_yatis"></div>
+    </div>
+    <div class="note" data-not="g6"></div>
+  </section>
+
+  <section class="panel" id="g8">
+    <h2>Görev 8 · Parametre etkisi</h2>
+    <p class="sub">Tek bir senaryoda dört ayarın her değeri için ortalama süre.</p>
+    <div class="error sec-error"></div>
+    <div class="grid2" id="t_param"></div>
+    <div class="note" data-not="g8"></div>
+  </section>
+
+  <section class="panel" id="e2">
+    <h2>Ek 2 · Dengeli ilk 10</h2>
+    <p class="sub">Veri setinin kendi dengeli skoruna göre ilk 10. Yalnızca navigation ve direk açıklığı ≥ 8 m.</p>
+    <div class="error sec-error"></div>
+    <div class="tablewrap" id="t_dengeli"></div>
+    <div class="note" data-not="e2"></div>
+  </section>
+
+  <section class="panel" id="e3">
+    <h2>Ek 3 · 65° sınırının bedeli</h2>
+    <p class="sub">Aynı senaryoda angle65 en iyi süresi eksi core/refine en iyi süresi.</p>
+    <div class="error sec-error"></div>
+    <div class="grid2">
+      <div class="chartbox"><canvas id="c_bedel"></canvas></div>
+      <div class="tablewrap" id="t_bedel"></div>
+    </div>
+    <div class="note" data-not="e3"></div>
+  </section>
+
+  <section class="panel" id="e4">
+    <h2>Ek 4 · Tekrarlanabilirlik</h2>
+    <p class="sub">Aynı ayarla 3 kez uçulan senaryolarda en yavaş ile en hızlı tekrar arasındaki fark.</p>
+    <div class="error sec-error"></div>
+    <div class="grid2">
+      <div class="chartbox"><canvas id="c_tekrar"></canvas></div>
+      <div class="tablewrap" id="t_tekrar"></div>
+    </div>
+    <div class="note" data-not="e4"></div>
+  </section>
+
+  <section class="panel" id="e5">
+    <h2>Ek 5 · Aykırı değerler</h2>
+    <p class="sub">Kendi grubunun (aşama + senaryo) medyanından en çok sapan 10 koşu.</p>
+    <div class="error sec-error"></div>
+    <div class="tablewrap" id="t_aykiri"></div>
+    <div class="note" data-not="e5"></div>
+  </section>
+
+  <footer>Veriler simülasyon (ArduCopter SITL) sonuçlarıdır; gerçek uçuş değildir.</footer>
+</main>
+
+<script>
+  // ---------- yardımcılar ----------
+  const fmt = (v, d = 2) => (v === null || v === undefined) ? "–"
+    : Number(v).toLocaleString("tr-TR", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const $ = (id) => document.getElementById(id);
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function table(el, columns, rows) {
+    // columns: [{ key, label, d (ondalık), cls(row) }]
+    const isText = c => typeof c.d !== "number";
+    const head = "<tr>" + columns.map(c => `<th class="${isText(c) ? "txt" : ""}">${c.label}</th>`).join("") + "</tr>";
+    const body = rows.map(r => "<tr>" + columns.map(c => {
+      const v = r[c.key];
+      const text = isText(c) ? (v ?? "–") : fmt(v, c.d);
+      const cls = (c.cls ? c.cls(r) : "") + (isText(c) ? " txt" : "");
+      return `<td class="${cls}">${text}</td>`;
+    }).join("") + "</tr>").join("");
+    $(el).innerHTML = `<table>${head}${body}</table>`;
+  }
+
+  const charts = {};
+  function chart(id, config) {
+    if (charts[id]) charts[id].destroy();
+    Chart.defaults.color = css("--muted");
+    Chart.defaults.borderColor = css("--border");
+    config.options = Object.assign({ responsive: true, maintainAspectRatio: false }, config.options || {});
+    charts[id] = new Chart($(id), config);
+  }
+
+  // Hangi görünüm hangi SQL dosyasında kuruluyor (hata mesajı için)
+  const VIEW_FILE = {
+    v_genel_ozet: "05", v_asama_ozeti: "05", v_hiz_etkisi: "05", v_yaricap_karsilastirma: "05",
+    v_aci_etkisi: "05", v_dengeli_ilk10: "05", v_aci65_bedeli: "05",
+    v_en_hizli5: "06", v_guvenli_en_hizli5: "06", v_yatis_araliklari: "06",
+    v_parametre_etkisi: "06", v_tekrar_ozeti: "06", v_aykiri_degerler: "06",
+  };
+  const SQL_NAME = { "05": "05_arayuz_gorunumleri.sql", "06": "06_arayuz_ek_gorunumler.sql" };
+
+  function explain(error, view) {
+    const file = SQL_NAME[VIEW_FILE[view]] || "SQL";
+    const m = (error && (error.message || error.code)) || String(error);
+    if (/permission denied/i.test(m) || error.code === "42501")
+      return `Yetki hatası (${view}): okuma izni yok. ${file} dosyasını SQL Editor'de çalıştırdın mı?`;
+    if (/does not exist|Could not find|PGRST205/i.test(m))
+      return `Görünüm bulunamadı (${view}). ${file} dosyasını SQL Editor'de çalıştırdın mı?`;
+    return `Hata (${view}): ${m}`;
+  }
+
+  // ---------- Supabase bağlantısı ----------
+  if (SUPABASE_URL.includes("PROJE-KODUN") || SUPABASE_PUBLISHABLE_KEY.includes("BURAYA")) {
+    document.body.innerHTML = '<main><div class="panel"><h2>Ayar eksik</h2>' +
+      '<p>index.html dosyasının başındaki SUPABASE_URL ve SUPABASE_PUBLISHABLE_KEY satırlarını kendi projenle doldur.</p></div></main>';
+    throw new Error("Ayar eksik");
+  }
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+  async function get(view, orderBy) {
+    let q = sb.from(view).select("*");
+    for (const k of [].concat(orderBy || [])) q = q.order(k);
+    const { data, error } = await q;
+    if (error) { error.view = view; throw error; }
+    return data;
+  }
+
+  // Bir bölümü yükler; hata olursa sadece o bölümde gösterir, diğerleri çalışmaya devam eder.
+  async function section(sectionId, loaders, render) {
+    const errBox = document.querySelector(`#${sectionId} > .sec-error`);
+    if (errBox) errBox.textContent = "";
+    try {
+      const results = await Promise.all(loaders.map(([v, o]) => get(v, o)));
+      render(...results);
+    } catch (e) {
+      const msg = explain(e, e.view);
+      if (errBox) errBox.textContent = msg; else $("loadError").textContent = msg;
+    }
+  }
+
+  const sat = r => r.motor_doygunlugu > 0.10 ? "bad" : "";
+
+  // ---------- pano ----------
+  function loadDashboard() {
+    $("loadError").textContent = "";
+
+    section("app", [["v_genel_ozet"]], (ozet) => {
+      if (!ozet.length || !ozet[0].toplam_kosu) {
+        $("loadError").textContent = "Veri boş geldi. sitl_runs tablosunda satır var mı, ve 03_guvenlik.sql ile okuma kuralı (policy) kuruldu mu?";
+        return;
+      }
+      const o = ozet[0];
+      $("cards").innerHTML = [
+        ["Toplam koşu", Number(o.toplam_kosu).toLocaleString("tr-TR"), `${o.basarili_kosu} başarılı`],
+        ["En hızlı sekiz", fmt(o.en_hizli_sure_s) + " s", "tüm aşamalar, güvenlik filtresi yok"],
+        ["Güvenli en hızlı", fmt(o.guvenli_en_hizli_sure_s) + " s", "doygunluk ≤ 0,10 · açıklık ≥ 8 m · navigation"],
+        ["65° sınırlı en hızlı", fmt(o.angle65_en_hizli_sure_s) + " s", "angle65 aşaması"],
+      ].map(([l, v, h]) => `<div class="card"><div class="label">${l}</div><div class="value">${v}</div><div class="hint">${h}</div></div>`).join("");
+    });
+
+    // Bölüm notları (bulgular) Supabase'de duruyor; sadece giriş yapan görür.
+    sb.from("v_sayfa_notlari").select("*").then(({ data, error }) => {
+      if (error || !data) return;   // not görünümü yoksa notlar gizli kalır
+      for (const r of data) {
+        const el = document.querySelector(`.note[data-not="${r.bolum}"]`);
+        if (el) el.textContent = r.metin;
+      }
+    });
+
+    // Görev 1
+    section("g1", [["v_asama_ozeti", "stage"]], (asama) => {
+      table("t_asama", [
+        { key: "stage", label: "Aşama" },
+        { key: "kosu", label: "Koşu", d: 0 },
+        { key: "en_hizli_s", label: "En hızlı (s)", d: 2 },
+      ], asama);
+    });
+
+    // Görev 2 + 7
+    const top5cols = [
+      { key: "scenario", label: "Senaryo" },
+      { key: "stage", label: "Aşama" },
+      { key: "lap_duration_s", label: "Süre (s)", d: 2 },
+      { key: "direk_acikligi_m", label: "Açıklık (m)", d: 2 },
+      { key: "maks_yatis_deg", label: "Yatış (°)", d: 1 },
+      { key: "motor_doygunlugu", label: "Doygunluk", d: 3, cls: sat },
+    ];
+    section("g2", [["v_en_hizli5", "lap_duration_s"], ["v_guvenli_en_hizli5", "lap_duration_s"]], (a, b) => {
+      table("t_hizli5", top5cols, a);
+      table("t_guvenli5", top5cols, b);
+    });
+
+    // Görev 3
+    section("g3", [["v_hiz_etkisi", "duz_hiz"]], (hiz) => {
+      table("t_hiz", [
+        { key: "duz_hiz", label: "Düz hız (m/s)", d: 0 },
+        { key: "en_iyi_sure_s", label: "En iyi (s)", d: 2 },
+        { key: "kazanc_s", label: "Kazanç (s)", d: 2 },
+        { key: "motor_doygunlugu", label: "Doygunluk", d: 3, cls: sat },
+        { key: "direk_acikligi_m", label: "Açıklık (m)", d: 2 },
+      ], hiz);
+      chart("c_hiz", {
+        type: "bar",
+        data: { labels: hiz.map(r => r.duz_hiz + " m/s"),
+                datasets: [{ label: "En iyi süre (s)", data: hiz.map(r => r.en_iyi_sure_s), backgroundColor: css("--accent") }] },
+        options: { plugins: { legend: { display: false } }, scales: { y: { title: { display: true, text: "Süre (s)" } } } },
+      });
+    });
+
+    // Görev 4 + Ek 1
+    section("g4", [["v_yaricap_karsilastirma", "duz_hiz"]], (y) => {
+      table("t_yaricap", [
+        { key: "duz_hiz", label: "Düz hız", d: 0 },
+        { key: "en_hizli_r15", label: "En iyi r15 (s)", d: 2 },
+        { key: "en_hizli_r20", label: "En iyi r20 (s)", d: 2 },
+        { key: "aciklik_r15", label: "Açıklık r15", d: 2 },
+        { key: "aciklik_r20", label: "Açıklık r20", d: 2 },
+      ], y);
+      chart("c_donus", {
+        type: "line",
+        data: { labels: y.map(r => r.duz_hiz), datasets: [
+          { label: "15 m yarıçap", data: y.map(r => r.donus_r15), borderColor: css("--accent"), backgroundColor: css("--accent") },
+          { label: "20 m yarıçap", data: y.map(r => r.donus_r20), borderColor: css("--accent2"), backgroundColor: css("--accent2") },
+        ] },
+        options: { scales: {
+          x: { title: { display: true, text: "Düz hız komutu (m/s)" } },
+          y: { title: { display: true, text: "Ortalama dönüş hızı (m/s)" } } } },
+      });
+    });
+
+    // Görev 5
+    section("g5", [["v_aci_etkisi", "aci_derece"]], (aci) => {
+      table("t_aci", [
+        { key: "aci_derece", label: "Yatış sınırı (°)", d: 0 },
+        { key: "en_hizli_s", label: "En hızlı (s)", d: 2 },
+        { key: "en_hizli_guvenli_s", label: "Güvenli (s)", d: 2 },
+        { key: "ort_yatis_deg", label: "Ort. yatış (°)", d: 1 },
+        { key: "maks_donus_hizi", label: "Maks. dönüş (m/s)", d: 2 },
+      ], aci);
+      chart("c_aci", {
+        type: "line",
+        data: { labels: aci.map(r => r.aci_derece + "°"), datasets: [
+          { label: "En hızlı", data: aci.map(r => r.en_hizli_s), borderColor: css("--accent"), backgroundColor: css("--accent") },
+          { label: "Güvenli en hızlı", data: aci.map(r => r.en_hizli_guvenli_s), borderColor: css("--accent2"), backgroundColor: css("--accent2") },
+        ] },
+        options: { scales: { y: { title: { display: true, text: "Süre (s)" } } } },
+      });
+    });
+
+    // Görev 6
+    section("g6", [["v_yatis_araliklari", "yatis_araligi"]], (y) => {
+      const rows = y.map(r => ({ ...r, aralik: r.yatis_araligi.replace(/^\d\)\s*/, "") }));
+      table("t_yatis", [
+        { key: "aralik", label: "Yatış (°)" },
+        { key: "kosu", label: "Koşu", d: 0 },
+        { key: "en_hizli_s", label: "En hızlı (s)", d: 2 },
+        { key: "ort_sure_s", label: "Ort. süre (s)", d: 2 },
+        { key: "ort_donus_hizi", label: "Ort. dönüş (m/s)", d: 2 },
+        { key: "ort_doygunluk", label: "Ort. doygunluk", d: 3 },
+      ], rows);
+      chart("c_yatis", {
+        type: "bar",
+        data: { labels: rows.map(r => r.aralik + "°"), datasets: [
+          { label: "Ort. dönüş hızı (m/s)", data: rows.map(r => r.ort_donus_hizi), backgroundColor: css("--accent") },
+        ] },
+        options: { plugins: { legend: { display: false } }, scales: { y: { title: { display: true, text: "Ortalama dönüş hızı (m/s)" } } } },
+      });
+    });
+
+    // Görev 8
+    section("g8", [["v_parametre_etkisi", ["parametre", "deger"]]], (p) => {
+      const names = { wpnav_jerk: "Jerk (wpnav_jerk)", wpnav_accel: "İvme (wpnav_accel)",
+                      wpnav_accel_c: "Dönüş ivmesi (wpnav_accel_c)", wpnav_radius: "Nokta yarıçapı (wpnav_radius)" };
+      const box = $("t_param"); box.innerHTML = "";
+      for (const key of Object.keys(names)) {
+        const id = "t_param_" + key;
+        box.insertAdjacentHTML("beforeend", `<div><h3>${names[key]}</h3><div class="tablewrap" id="${id}"></div></div>`);
+        table(id, [
+          { key: "deger", label: "Değer", d: 0 },
+          { key: "kosu", label: "Koşu", d: 0 },
+          { key: "ort_sure_s", label: "Ort. süre (s)", d: 2 },
+          { key: "ort_doygunluk", label: "Ort. doygunluk", d: 3 },
+        ], p.filter(r => r.parametre === key));
+      }
+    });
+
+    // Ek 2
+    section("e2", [["v_dengeli_ilk10", "balanced_score"]], (d) => {
+      table("t_dengeli", [
+        { key: "scenario", label: "Senaryo" },
+        { key: "stage", label: "Aşama" },
+        { key: "lap_duration_s", label: "Süre (s)", d: 2 },
+        { key: "motor_doygunlugu", label: "Doygunluk", d: 3, cls: sat },
+        { key: "direk_acikligi_m", label: "Açıklık (m)", d: 2 },
+        { key: "balanced_score", label: "Skor", d: 3 },
+      ], d);
+    });
+
+    // Ek 3
+    section("e3", [["v_aci65_bedeli", "scenario"]], (bedel) => {
+      table("t_bedel", [
+        { key: "scenario", label: "Senaryo" },
+        { key: "angle65_s", label: "angle65 (s)", d: 2 },
+        { key: "core_refine_s", label: "core/refine (s)", d: 2 },
+        { key: "bedel_s", label: "Bedel (s)", d: 2 },
+      ], bedel);
+      const speeds = [...new Set(bedel.map(r => r.scenario.split("_")[1]))];
+      const pick = (rad) => speeds.map(s => (bedel.find(r => r.scenario === `${rad}_${s}`) || {}).bedel_s ?? null);
+      chart("c_bedel", {
+        type: "bar",
+        data: { labels: speeds.map(s => s.replace("s", "") + " m/s"), datasets: [
+          { label: "15 m", data: pick("r15"), backgroundColor: css("--accent") },
+          { label: "20 m", data: pick("r20"), backgroundColor: css("--accent2") },
+        ] },
+        options: { scales: { y: { title: { display: true, text: "Bedel (s)" } } } },
+      });
+    });
+
+    // Ek 4
+    section("e4", [["v_tekrar_ozeti", ["kaynak", "scenario"]]], (t) => {
+      table("t_tekrar", [
+        { key: "kaynak", label: "Kaynak" },
+        { key: "scenario", label: "Senaryo" },
+        { key: "mean_lap_s", label: "Ortalama (s)", d: 3 },
+        { key: "fark_s", label: "Fark (s)", d: 3 },
+        { key: "fark_yuzde", label: "Fark (%)", d: 3 },
+      ], t);
+      chart("c_tekrar", {
+        type: "bar",
+        data: { labels: t.map(r => (r.kaynak === "angle65" ? "65° " : "") + r.scenario), datasets: [
+          { label: "Fark (%)", data: t.map(r => r.fark_yuzde),
+            backgroundColor: t.map(r => r.kaynak === "angle65" ? css("--accent2") : css("--accent")) },
+        ] },
+        options: { plugins: { legend: { display: false } }, scales: { y: { title: { display: true, text: "Fark (% süre)" } } } },
+      });
+    });
+
+    // Ek 5
+    section("e5", [["v_aykiri_degerler"]], (a) => {
+      const rows = [...a].sort((x, y) => Math.abs(y.fark_s) - Math.abs(x.fark_s));
+      table("t_aykiri", [
+        { key: "stage", label: "Aşama" },
+        { key: "scenario", label: "Senaryo" },
+        { key: "candidate", label: "Aday" },
+        { key: "lap_duration_s", label: "Süre (s)", d: 2 },
+        { key: "medyan_s", label: "Grup medyanı (s)", d: 2 },
+        { key: "fark_s", label: "Fark (s)", d: 2 },
+      ], rows);
+    });
+  }
+
+  // ---------- giriş / çıkış ----------
+  function show(session) {
+    const inside = !!session;
+    $("login").classList.toggle("hidden", inside);
+    $("app").classList.toggle("hidden", !inside);
+    $("userbar").classList.toggle("hidden", !inside);
+    if (inside) { $("who").textContent = session.user.email + " "; loadDashboard(); }
+  }
+
+  $("loginForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("loginError").textContent = "";
+    const { data, error } = await sb.auth.signInWithPassword({
+      email: $("email").value.trim(), password: $("password").value,
+    });
+    if (error) {
+      $("loginError").textContent = /Invalid login/i.test(error.message)
+        ? "E-posta veya şifre yanlış." : "Giriş hatası: " + error.message;
+      return;
+    }
+    show(data.session);
+  });
+
+  $("logout").addEventListener("click", async () => { await sb.auth.signOut(); show(null); });
+
+  sb.auth.getSession().then(({ data }) => show(data.session));
+</script>
+</body>
+</html>
