@@ -70,11 +70,14 @@
   button { font: inherit; border: 1px solid var(--border); background: var(--panel); color: var(--text);
            border-radius: 8px; padding: 6px 14px; cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  #login { max-width: 380px; margin: 60px auto; }
-  #login label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
-  #login input { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px;
+  #login, #setpw { max-width: 380px; margin: 60px auto; }
+  #login label, #setpw label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  #login input, #setpw input { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px;
                  border: 1px solid var(--border); background: var(--bg); color: var(--text); }
-  #login button { margin-top: 14px; width: 100%; }
+  #login button, #setpw button { margin-top: 14px; width: 100%; }
+  .linkbtn { background: none; border: none; color: var(--accent); padding: 0; margin-top: 12px;
+             width: auto !important; font-size: 13px; text-decoration: underline; cursor: pointer; }
+  .ok { color: var(--ok); font-size: 14px; margin-top: 10px; }
   .error { color: var(--bad); font-size: 14px; margin-top: 10px; white-space: pre-line; }
   .hidden { display: none; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 16px; }
@@ -101,7 +104,23 @@
     <input id="password" type="password" autocomplete="current-password" required>
     <button class="primary" type="submit">Giriş</button>
   </form>
+  <button class="linkbtn" id="forgot" type="button">Şifremi unuttum / şifrem yok</button>
   <div class="error" id="loginError"></div>
+  <div class="ok" id="loginOk"></div>
+</section>
+
+<!-- Şifre belirleme ekranı (davet veya şifre sıfırlama bağlantısıyla gelenler için) -->
+<section id="setpw" class="panel hidden">
+  <h2>Şifreni belirle</h2>
+  <p class="sub">Bundan sonra bu sayfaya e-postan ve burada belirleyeceğin şifreyle gireceksin. E-posta hesabının şifresini kullanma.</p>
+  <form id="setpwForm">
+    <label for="pw1">Yeni şifre (en az 8 karakter)</label>
+    <input id="pw1" type="password" autocomplete="new-password" minlength="8" required>
+    <label for="pw2">Yeni şifre (tekrar)</label>
+    <input id="pw2" type="password" autocomplete="new-password" minlength="8" required>
+    <button class="primary" type="submit">Şifreyi kaydet</button>
+  </form>
+  <div class="error" id="setpwError"></div>
 </section>
 
 <!-- Pano -->
@@ -281,6 +300,9 @@
       '<p>index.html dosyasının başındaki SUPABASE_URL ve SUPABASE_PUBLISHABLE_KEY satırlarını kendi projenle doldur.</p></div></main>';
     throw new Error("Ayar eksik");
   }
+  // Davet / şifre sıfırlama bağlantısı adres çubuğuna "#...&type=invite" gibi bir parça ekler.
+  // Supabase bu parçayı okuyup sildiği için türünü önceden not alıyoruz.
+  const AUTH_LINK_TYPE = new URLSearchParams(location.hash.replace(/^#/, "")).get("type");
   const sb = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
   async function get(view, orderBy) {
@@ -516,13 +538,48 @@
   }
 
   // ---------- giriş / çıkış ----------
+  // Davet veya şifre sıfırlama bağlantısıyla gelen kişi önce şifresini belirlemeli.
+  let needPassword = AUTH_LINK_TYPE === "invite" || AUTH_LINK_TYPE === "recovery";
+  let dashboardLoaded = false;
+
   function show(session) {
     const inside = !!session;
+    const setpw = inside && needPassword;
     $("login").classList.toggle("hidden", inside);
-    $("app").classList.toggle("hidden", !inside);
+    $("setpw").classList.toggle("hidden", !setpw);
+    $("app").classList.toggle("hidden", !inside || setpw);
     $("userbar").classList.toggle("hidden", !inside);
-    if (inside) { $("who").textContent = session.user.email + " "; loadDashboard(); }
+    if (inside) $("who").textContent = session.user.email + " ";
+    if (inside && !setpw && !dashboardLoaded) { dashboardLoaded = true; loadDashboard(); }
+    if (!inside) dashboardLoaded = false;
   }
+
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY") { needPassword = true; show(session); }
+  });
+
+  $("setpwForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("setpwError").textContent = "";
+    const p1 = $("pw1").value, p2 = $("pw2").value;
+    if (p1.length < 8) { $("setpwError").textContent = "Şifre en az 8 karakter olmalı."; return; }
+    if (p1 !== p2) { $("setpwError").textContent = "İki şifre aynı değil."; return; }
+    const { error } = await sb.auth.updateUser({ password: p1 });
+    if (error) { $("setpwError").textContent = "Şifre kaydedilemedi: " + error.message; return; }
+    needPassword = false;
+    history.replaceState(null, "", location.pathname);   // adres çubuğundaki bağlantı parçasını temizle
+    const { data } = await sb.auth.getSession();
+    show(data.session);
+  });
+
+  $("forgot").addEventListener("click", async () => {
+    $("loginError").textContent = ""; $("loginOk").textContent = "";
+    const email = $("email").value.trim();
+    if (!email) { $("loginError").textContent = "Önce yukarıya e-posta adresini yaz, sonra bu bağlantıya tıkla."; return; }
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) { $("loginError").textContent = "Gönderilemedi: " + error.message; return; }
+    $("loginOk").textContent = "Bu adrese bir hesap tanımlıysa şifre belirleme bağlantısı gönderildi. E-postanı kontrol et.";
+  });
 
   $("loginForm").addEventListener("submit", async (ev) => {
     ev.preventDefault();
